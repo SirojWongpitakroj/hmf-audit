@@ -38,10 +38,16 @@ if [[ -n "$Q_LIST" ]]; then
     note "experiment 2 limited to q = $Q_LIST"
 fi
 
-write_environment exp2_localization "hmf-audit,evseb" "$RESULTS"
-run_benchmark hmf-audit ./benchmarks/latency "$hmf_pattern" "$RESULTS/hmf-audit.txt"
-run_benchmark EVBES ./internal/integrity "$evseb_pattern" "$RESULTS/evseb.txt"
+run_systems=()
+[[ ",$SYSTEMS," == *,hmf-audit,* ]] && run_systems+=(hmf-audit)
+[[ ",$SYSTEMS," == *,evseb,* ]] && run_systems+=(evseb)
+(( ${#run_systems[@]} )) || die "--systems must name hmf-audit or evseb"
+ran="$(IFS=,; echo "${run_systems[*]}")"
+
+write_environment exp2_localization "$ran" "$RESULTS"
+[[ ",$ran," != *,hmf-audit,* ]] || run_benchmark hmf-audit ./benchmarks/latency "$hmf_pattern" "$RESULTS/hmf-audit.txt"
+[[ ",$ran," != *,evseb,* ]] || run_benchmark EVBES ./internal/integrity "$evseb_pattern" "$RESULTS/evseb.txt"
 
 "$PYTHON" "$POSTPROCESS" exp2 --results-dir "$(winpath "$RESULTS")" --dataset "$(winpath "$DATASET")" \
-    --count "$COUNT" --warmup "$WARMUP" --bench-time "$BENCHTIME"
+    --count "$COUNT" --warmup "$WARMUP" --bench-time "$BENCHTIME" --systems "$ran"
 note "experiment 2 finished: $RESULTS"

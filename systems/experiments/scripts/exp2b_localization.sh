@@ -35,7 +35,7 @@ done
 HMF_AUDIT_DIR="${FAIR_HMF_AUDIT_DIR:-$SYSTEMS_DIR/hmf-audit}"
 [[ -f "$HMF_AUDIT_DIR/benchmarks/exp2b/run.go" ]] \
     || die "$HMF_AUDIT_DIR has no benchmarks/exp2b: check out the HMF-Audit commit that contains Experiment 2B (native-queries-exp1)"
-git_commit="$(git -C "$HMF_AUDIT_DIR" rev-parse HEAD 2>/dev/null || echo unknown)"
+git_commit="$(git -C "$(winpath "$HMF_AUDIT_DIR")" rev-parse HEAD 2>/dev/null || echo unknown)"
 export FAIR_GIT_COMMIT="$git_commit"
 if [[ -n "$SEED" ]]; then export FAIR_EXP2B_SEED="$SEED"; fi
 
@@ -60,7 +60,7 @@ EXP2B_DIR="$RESULTS/exp2b"
 mkdir -p "$EXP2B_DIR/manifests" "$EXP2B_DIR/results"
 
 write_environment exp2_localization "hmf-audit" "$EXP2B_DIR/results"
-note "experiment 2B: q=1024, m in {1,4,16,64}, clustered/scattered, 5 query sets, 3 warm-up + 20 measured per set (HMF-Audit commit $git_commit)"
+note "experiment 2B: q=1024, m in {${FAIR_EXP2B_COUNTS:-1,4,16,64}}, clustered/scattered, 5 query sets, 3 warm-up + 20 measured per set (HMF-Audit commit $git_commit)"
 set +e
 (apply_endpoints hmf-audit; cd "$HMF_AUDIT_DIR" && FAIR_EXP2B=1 FAIR_EXP2B_OUT="$(winpath "$EXP2B_DIR")" \
 \
@@ -68,6 +68,17 @@ set +e
 status=${PIPESTATUS[0]}
 set -e
 [[ $status -eq 0 ]] || die "experiment 2B failed (exit $status); see $EXP2B_DIR/results/exp2b_run.log (rows measured so far are in raw.csv)"
+# FAIR_EXP2B_EVSEB=1: EVSEB localizes the same corruption cases afterwards (results/evseb_*.csv).
+if [[ "${FAIR_EXP2B_EVSEB:-}" == 1 ]]; then
+    note "experiment 2B: EVSEB on the same corruption cases"
+    set +e
+    (apply_endpoints EVBES; cd "$SYSTEMS_DIR/EVBES" && FAIR_EXP2B_MANIFESTS="$(winpath "$EXP2B_DIR/manifests")"         FAIR_EXP2B_OUT="$(winpath "$EXP2B_DIR/results")"         go test ./internal/integrity -run '^$' -bench '^BenchmarkExp2BEVSEB$' -benchtime 1x -cpu 1 -timeout 0)         2>&1 | tee "$EXP2B_DIR/results/evseb_run.log"
+    status=${PIPESTATUS[0]}
+    set -e
+    [[ $status -eq 0 && -s "$EXP2B_DIR/results/evseb_summary.csv" ]] ||
+        die "experiment 2B (EVSEB) failed; see $EXP2B_DIR/results/evseb_run.log"
+fi
+
 for file in manifests/queries.json manifests/corruption.json results/raw.csv results/summary.csv results/run_config.json; do
     [[ -s "$EXP2B_DIR/$file" ]] || die "experiment 2B did not produce $file"
 done

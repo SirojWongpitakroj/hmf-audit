@@ -1,56 +1,51 @@
-# hmf-log-integrity
+# hmf-log-integrity: reproducing the experiments
 
-Repository: <https://github.com/SirojWongpitakroj/hmf-audit>
+This repository compares four log-integrity schemes on the same dataset, requests
+and storage: **HMF-Audit** (proposed, `systems/hmf-audit` submodule), **BLAS**
+(`systems/blas`), **DHT-backed** (`systems/dht-backed`) and **EVSEB**
+(`systems/EVBES`). One command per experiment builds the data, runs it and plots it.
 
-Go implementations of log-integrity verification schemes and a benchmark that
-compares them under identical conditions (same dataset, same requests, same
-persistence layer):
-
-| System | Folder | What it is |
+| Command | Experiment | Figure written |
 |---|---|---|
-| **HMF-Audit** | `systems/hmf-audit` (git submodule) | Tamper-evident audit service built on a Hierarchical Merkle Forest, backed by Cassandra and PostgreSQL |
-| **BLAS** | `systems/blas` | Blockchain-enabled verifiable log audit with hybrid storage (baseline) |
-| **DHT-backed** | `systems/dht-backed` | DHT-backed ancestor-assisted Merkle verification (baseline) |
-| **EVSEB** | `systems/EVBES` | Searchable-encryption log integrity with Boolean search (baseline) |
+| `bash reproduce.sh exp1` | Verification latency of all four systems, q = 1 to 4096 | `verification_latency.png` |
+| `bash reproduce.sh exp2a` | Localization latency by q: ACHP, fixed-depth k = 16 and k = 4, EVSEB | `exp2a.png` |
+| `bash reproduce.sh exp2b` | Localization latency by corrupted records, m = 1 to 32 at q = 1024 | `exp2b.png` |
+| `bash reproduce.sh exp3` | HMF-Audit component ablation | `exp3_ablation/figure3_ablation_latency.png` |
 
-## Repository layout
+Contents: [1. Clean clone](#1-clean-clone) · [2. Setup on one machine](#2-setup-on-one-machine) ·
+[3. Setup on cloud instances](#3-setup-on-cloud-instances) · [4. Run](#4-run-the-experiments) ·
+[5. Plot](#5-plot-the-results) · [6. What matches](#6-what-a-reproduction-matches)
 
-```
-.
-├── dataset/                  data generators and subset selector; raw/large data is NOT in git (dataset/README.md)
-├── systems/
-│   ├── hmf-audit/            proposed system (submodule)
-│   ├── blas/  EVBES/  dht-backed/    baselines
-│   ├── canonical-ingestion/  shared ingestion library used by blas and dht-backed
-│   ├── experiments/          experiment runner; the one-command pipeline is scripts/run_pipeline.sh / .ps1 (see its README)
-│   ├── fair-persistence/     docker-compose for the shared local PostgreSQL + Cassandra
-│   ├── attribute-query/      demo: ingest logs and query by attribute, each result VALID or REJECTED
-│   ├── demo-script/          demo: tamper with a log and find it (100,000 logs)
-│   └── FAIR_BENCHMARK_PROTOCOL.md    exact benchmark protocol (placements, request sizes, settings)
+## 1. Clean clone
+
+```bash
+git clone --recurse-submodules https://github.com/SirojWongpitakroj/hmf-audit.git
+cd hmf-audit
 ```
 
-## Requirements
+Datasets are not in git; the first run downloads the Loghub Spark logs (183 MB)
+and derives them.
 
-| Tool | Version | Used for |
-|---|---|---|
-| Git | any recent | cloning the repository |
-| Go | **1.27.0 or newer** | building and running every system and benchmark (`go.mod` says `go 1.27.0`) |
-| Docker with Compose v2 | any recent (tested: Docker 29.9, Compose v5.7) | the local PostgreSQL 17 and Cassandra 5.0.9 databases |
-| Python | **3.9 or newer** (tested: 3.12) | dataset download, result processing, figures |
-| `matplotlib` | 3.9 or newer | drawing the three figures |
-| PowerShell 5.1+ (Windows) **or** bash | | running the scripts (Git for Windows includes Git Bash) |
+Once Go and Python are installed, this checks the clone without any database. It
+replays all 3,300 Exp. 2B cases in memory and compares their partition, node and
+round counts with the final run (a few minutes, about 2 GB of RAM):
 
-Hardware for the full 10,000,000-log run: **16 GB RAM** (Cassandra needs about
-3 GB and the benchmark programs several GB more, so at least 8 GB should be
-free), about **60 GB of free disk** (about 25 GB for the dataset and about 35 GB
-for the databases), and an internet connection for the one-time 183 MB dataset
-download. The run takes well over a day.
+```bash
+bash reproduce.sh exp2b --counts-only
+```
 
-## Install the tools (from a clean machine)
+## 2. Setup on one machine
 
-Skip any tool you already have, then run the checks at the end of this section.
+The databases run in local Docker. For numbers to report, use
+[the cloud instances](#3-setup-on-cloud-instances) instead.
 
-### Windows 10/11 (PowerShell)
+**Hardware** for the 10M runs: 16 GB RAM with at least 8 GB free, and about 65 GB
+of free disk (30 GB dataset files, 35 GB databases).
+
+**Software:** Git, Go 1.27.0 or newer, Docker with Compose v2, Python 3.9 or newer,
+and bash (on Windows, Git Bash).
+
+Windows (PowerShell, then reopen it):
 
 ```powershell
 winget install -e --id Git.Git
@@ -59,175 +54,237 @@ winget install -e --id Python.Python.3.12
 winget install -e --id Docker.DockerDesktop
 ```
 
-1. **Close and reopen PowerShell** so the new programs are on your `PATH`.
-2. Restart Windows if the Docker Desktop installer asks. It uses WSL 2; if it
-   reports WSL is missing, run `wsl --install` in an administrator PowerShell and
-   restart.
-3. **Start Docker Desktop** and wait until it says the engine is running.
-4. Give Docker at least 6 GB of memory. Create or edit
-   `%UserProfile%\.wslconfig` so it contains
+Give Docker enough memory: put `[wsl2]` and `memory=8GB` on two lines in
+`%UserProfile%\.wslconfig`, run `wsl --shutdown`, and start Docker Desktop.
 
-   ```
-   [wsl2]
-   memory=8GB
-   ```
+macOS: `brew install git go python && brew install --cask docker`, then set
+Docker Desktop's memory to at least 6 GB.
 
-   then run `wsl --shutdown` and start Docker Desktop again.
-
-### macOS (Homebrew)
-
-Install Homebrew from <https://brew.sh> first, then:
-
-```bash
-brew install git go python
-brew install --cask docker
-```
-
-Open the Docker app once and wait for it to start. In Docker Desktop, go to
-Settings, then Resources, and set Memory to at least 6 GB.
-
-### Ubuntu / Debian
+Ubuntu/Debian:
 
 ```bash
 sudo apt update && sudo apt install -y git curl python3 python3-pip python3-venv
-
-# Go: distribution packages usually lag behind, so use the official tarball
-# (arm64 machines: replace amd64 with arm64; see https://go.dev/dl/)
-curl -LO https://go.dev/dl/go1.27.0.linux-amd64.tar.gz
+curl -LO https://go.dev/dl/go1.27.0.linux-amd64.tar.gz          # arm64: replace amd64
 sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf go1.27.0.linux-amd64.tar.gz
-echo 'export PATH=$PATH:/usr/local/go/bin' >> ~/.profile
-export PATH=$PATH:/usr/local/go/bin
-
-# Docker Engine and the Compose plugin
+echo 'export PATH=$PATH:/usr/local/go/bin' >> ~/.profile && export PATH=$PATH:/usr/local/go/bin
 curl -fsSL https://get.docker.com | sudo sh
-sudo usermod -aG docker "$USER"      # then log out and back in
+sudo usermod -aG docker "$USER"                                  # log out and in again
 ```
 
-### Check that everything is installed
+**Python packages**, from the repository root:
 
 ```bash
-git --version
-go version                 # must print go1.27.0 or newer
-docker --version
-docker compose version     # must work (Compose v2)
-docker run --rm hello-world
-python --version           # 3.9 or newer (on macOS/Linux the command is python3)
-```
-
-If `docker run --rm hello-world` fails, Docker is not running yet. If
-`go version` shows something older than 1.27.0, install a newer Go before
-continuing.
-
-## Get the code and the Python packages
-
-```bash
-git clone --recurse-submodules https://github.com/SirojWongpitakroj/hmf-audit.git
-cd hmf-audit
 python -m pip install -r requirements.txt
 ```
 
-On macOS and Linux, recent Python installs refuse to install packages system-wide.
-Use a virtual environment instead, and keep it active for the rest of the steps:
+On macOS and Linux use a virtual environment, active whenever you run anything:
+`python3 -m venv .venv && source .venv/bin/activate`, then the line above.
+
+**Check:** `go version` (1.27.0 or newer), `docker compose version`, and
+`docker run --rm hello-world`.
+
+## 3. Setup on cloud instances
+
+Seven Compute Engine VMs in `asia-southeast1-c`, one database engine per VM.
+**They cost money while they run.**
+
+| Instance | Internal IP | Type | Disk (boot + data) | Role |
+|---|---|---|---|---|
+| `hmfaudit` | 10.148.0.2 | t2a-standard-2 | 20 + 20 GB | Cassandra for HMF-Audit |
+| `evseb` | 10.148.0.3 | t2a-standard-2 | 20 + 20 GB | Cassandra for EVSEB |
+| `dhtbacked` | 10.148.0.4 | t2a-standard-2 | 20 + 20 GB | Cassandra for DHT-backed |
+| `blas` | 10.148.0.5 | t2a-standard-2 | 20 + 20 GB | PostgreSQL for BLAS |
+| `cloudprovider` | 10.148.0.6 | t2a-standard-2 | 20 + 60 GB | PostgreSQL: log storage of the other three |
+| `blockchainanchor` | 10.148.0.7 | e2-medium | 20 GB | Hardhat blockchain node |
+| `runner` | 10.148.0.8 | t2a-standard-4 | 80 GB | runs the benchmarks and plots |
+
+### 3.1 Create the instances
+
+On your own machine, in bash, with `gcloud` signed in and the project set:
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
+bash systems/cloud/provision/create-vms.sh            # prints the commands, creates nothing
+bash systems/cloud/provision/create-vms.sh --create   # creates VMs, data disks, firewall rule
 ```
 
-The datasets are not in the repository (the raw logs and the 12 GB combined file
-are too large). The pipeline below downloads and prepares them for you. To do
-only that step: `python dataset/scripts/prepare_spark_10m.py`, described in
-[`dataset/README.md`](dataset/README.md).
+On the `default` network, GCP's `default-allow-internal` rule also lets other VMs
+of the project reach the database ports. If the project holds anything else, use a
+dedicated network: `NETWORK=<name>` (10.148.0.0/20 subnet, SSH allowed).
 
-## Run the experiments (one command)
+### 3.2 Write `cloud.env`
 
-Before you start: Docker must be running, and (macOS/Linux) the virtual
-environment from the install step must be active.
-
-From `systems/experiments/scripts`. The pipeline checks its prerequisites, downloads the
-Loghub Spark logs and deterministically derives the 10,000,000-record subset,
-loads it into PostgreSQL and Cassandra, runs the three experiments, and plots the
-three figures. Data that is already present and verified is not downloaded or
-rebuilt, so an interrupted run can be started again with the same command.
-
-```powershell
-# PowerShell
-cd systems\experiments\scripts
-.\run_pipeline.ps1                        # 10,000,000 logs
-```
-
-If PowerShell says that running scripts is disabled on this system, run it like
-this instead (it changes nothing permanently):
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\run_pipeline.ps1
-```
+Copy `systems/cloud/cloud.env.example` to `systems/cloud/cloud.env` and set:
 
 ```bash
-# bash (macOS, Linux, or Git Bash on Windows)
-cd systems/experiments/scripts
-./run_pipeline.sh                         # 10,000,000 logs
+CLOUD_HMF_CASSANDRA_HOST=10.148.0.2
+CLOUD_EVSEB_CASSANDRA_HOST=10.148.0.3
+CLOUD_DHT_CASSANDRA_HOST=10.148.0.4
+CLOUD_BLAS_PG_HOST=10.148.0.5
+CLOUD_SHARED_PG_HOST=10.148.0.6
+CLOUD_ANCHOR_HOST=10.148.0.7
+CLOUD_PG_PASSWORD=<choose one: letters and digits only>
 ```
 
-| Experiment | Measures | Figure |
+The file is git-ignored. Never commit it.
+
+### 3.3 Clone on every instance
+
+```bash
+for vm in hmfaudit evseb dhtbacked blas cloudprovider blockchainanchor runner; do
+  gcloud compute ssh $vm --zone asia-southeast1-c --command \
+    "sudo apt-get update -qq && sudo apt-get install -y -qq git && git clone https://github.com/SirojWongpitakroj/hmf-audit.git"
+  gcloud compute scp systems/cloud/cloud.env $vm:hmf-audit/systems/cloud/cloud.env --zone asia-southeast1-c
+  gcloud compute ssh $vm --zone asia-southeast1-c --command "sed -i 's/\r\$//' hmf-audit/systems/cloud/cloud.env"
+done
+```
+
+### 3.4 Set up each instance
+
+SSH in (`gcloud compute ssh <instance> --zone asia-southeast1-c`), `cd hmf-audit`,
+run the instance's command, then its check. The scripts install Docker or Node.js
+themselves and are safe to run again.
+
+On the five database instances, first confirm the data disk is mounted:
+`mountpoint /var/lib/fair-data`.
+
+**`hmfaudit`**
+
+```bash
+bash systems/cloud/provision/cassandra-vm.sh hmf
+sudo docker exec fair-cassandra cqlsh 10.148.0.2 -e 'DESCRIBE KEYSPACES'   # lists hmf_audit
+```
+
+**`evseb`**
+
+```bash
+bash systems/cloud/provision/cassandra-vm.sh evseb
+sudo docker exec fair-cassandra cqlsh 10.148.0.3 -e 'DESCRIBE KEYSPACES'   # lists evseb
+```
+
+**`dhtbacked`**
+
+```bash
+bash systems/cloud/provision/cassandra-vm.sh dht
+sudo docker exec fair-cassandra cqlsh 10.148.0.4 -e 'DESCRIBE KEYSPACES'   # lists dhtbacked
+```
+
+**`blas`**
+
+```bash
+bash systems/cloud/provision/postgres-vm.sh blas
+sudo docker exec fair-postgres psql -U fair -d fair_benchmark -c '\dn'     # lists blas
+```
+
+**`cloudprovider`**
+
+```bash
+bash systems/cloud/provision/postgres-vm.sh shared
+sudo docker exec fair-postgres psql -U fair -d fair_benchmark -c '\dn'     # lists hmf, evseb, dht
+```
+
+**`blockchainanchor`**
+
+```bash
+bash systems/cloud/provision/anchor-vm.sh
+systemctl is-active fair-anchor                                            # active
+```
+
+After this VM restarts, run `anchor-vm.sh --deploy-only`: the chain is in memory.
+
+**`runner`** (installs Go, Python with `.venv`, Docker, and fetches the submodule)
+
+```bash
+bash systems/cloud/provision/runner-vm.sh
+exit                                          # log in again so the docker group applies
+```
+
+Then, in a new SSH session:
+
+```bash
+cd hmf-audit && source .venv/bin/activate
+bash systems/cloud/check.sh pre               # ends with "all checks passed"
+```
+
+## 4. Run the experiments
+
+From the repository root. On the cloud runner, activate `.venv` and
+`export FAIR_CLOUD=1` first; without it the local Docker databases are used.
+
+**Test each command first** (small dataset, 3 repetitions; its numbers are not results):
+
+```bash
+bash reproduce.sh exp1 --smoke        # likewise exp2a, exp2b, exp3
+```
+
+**Then run the experiments**, one at a time:
+
+```bash
+bash reproduce.sh exp1
+bash reproduce.sh exp2a
+bash reproduce.sh exp2b
+bash reproduce.sh exp3
+```
+
+Each takes hours. Over SSH, keep it running after you disconnect:
+`nohup bash reproduce.sh exp1 > exp1.log 2>&1 &`, then `tail -f exp1.log`.
+
+Each command **truncates the benchmark schemas and keyspaces it uses**. Settings
+are those of the final cloud runs: the skewed-tenant 10,000,000-record dataset
+(SHA-256 `731a633d…`, checked before the run), 4 shards per region, 3 warm-ups,
+20 repetitions, 250 ms timing window.
+
+## 5. Plot the results
+
+Each command plots when it finishes. Output is in
+`systems/experiments/results/reproduce/<experiment>-<time>/` (`--output DIR`
+changes it): the figure named in the table at the top, with its CSV values.
+
+Copy the cloud results to your machine, then stop the instances:
+
+```bash
+gcloud compute scp --recurse runner:hmf-audit/systems/experiments/results/reproduce ./cloud-results --zone asia-southeast1-c
+gcloud compute instances stop hmfaudit evseb dhtbacked blas cloudprovider blockchainanchor runner --zone asia-southeast1-c
+```
+
+Stopped instances still bill for disks; delete them when finished.
+
+To plot again from saved results, without rerunning:
+
+```bash
+python systems/experiments/paper_figures.py exp1  <output dir>
+python systems/experiments/paper_figures.py exp2a <output dir>
+python systems/experiments/paper_figures.py exp2b <output dir>
+python systems/experiments/postprocess.py exp3 --results-dir <output dir>/exp3_ablation --count 20
+```
+
+## 6. What a reproduction matches
+
+* **Dataset:** bit-identical to the final runs.
+* **Exp. 2B counts:** corrupted records, partition reads, node counts and rounds
+  of every case match the final run; `exp2b` checks this at the end.
+* **Latencies:** depend on hardware. Compare shapes and ratios, not milliseconds.
+
+Part of the code behind the final Exp. 2A and 2B runs was never committed and has
+been rebuilt:
+
+| Rebuilt part | Basis | How closely it is checked |
 |---|---|---|
-| 1 Verification | Verification latency, clustered vs scattered requests, q = 1 … 16384 | `figure1_verification_latency.png` |
-| 2 Localization | Time to detect and localize one tampered log (HMF-Audit vs EVSEB) | `figure2_localization_latency.png` |
-| 3 Ablation | HMF-Audit with each optimization removed in turn | `figure3_ablation_latency.png` |
+| Fixed-depth k = 16 and k = 4 | saved diff; full reference proof | 2B read counts match; for 2A the full proof is inferred from saved allocation figures |
+| ACHP bulk shortcut | compiled code of an earlier build | 2B node counts match; that 2A also ran with it on is assumed |
+| EVSEB in Exp. 2B | saved results and their description | operation and cases follow them; original source and timer boundary unknown |
 
-Output goes to `systems/experiments/results/spark-10000000/` (the three figures
-are also copied to its `figures/` folder) and a log of the run to
-`systems/experiments/results/pipeline-10000000-<timestamp>.log`. Defaults:
-30 repetitions, 5 warm-ups, 250 ms timing window. Expect well over a day.
-Details, options and known limitations are in [`systems/experiments/README.md`](systems/experiments/README.md).
+**Status (2026-12-10):** the dataset and the Exp. 2B counts are verified. No
+experiment command has yet completed from start to finish, as a smoke test or at
+10M, and the cloud scripts have not been run on real instances.
 
-By default experiment 1 compares HMF-Audit, BLAS and EVSEB. DHT-backed is
-rejected by its own memory bounds at q = 4096 and 16384, so it is left out
-unless you pass `--systems hmf-audit,dht-backed,blas,evseb`.
+## Other documentation
 
-## Test
+* [`systems/experiments/README.md`](systems/experiments/README.md): options, and
+  the older uniform-dataset pipeline (`run_pipeline.sh`)
+* [`systems/cloud/README.md`](systems/cloud/README.md): cloud design and constraints
+* [`systems/FAIR_BENCHMARK_PROTOCOL.md`](systems/FAIR_BENCHMARK_PROTOCOL.md): benchmark protocol
+* [`dataset/README.md`](dataset/README.md): dataset preparation
 
-Each system is a separate Go module. Run the unit tests of all five from the
-repository root (once: `go env -w CGO_ENABLED=0`, which builds pure Go and works
-on every platform).
-
-```bash
-# bash
-for m in canonical-ingestion EVBES blas dht-backed hmf-audit; do (cd systems/$m && go test -count=1 ./...); done
-```
-
-```powershell
-# PowerShell
-foreach ($m in "canonical-ingestion","EVBES","blas","dht-backed","hmf-audit") { Push-Location "systems\$m"; go test -count=1 ./...; Pop-Location }
-```
-
-The unit tests do not need Docker or a database. Expected result:
-
-| Module | Result |
-|---|---|
-| `canonical-ingestion`, `EVBES`, `hmf-audit` | all packages pass |
-| `blas` | all packages pass except `blas/audit`: `TestNoExperimentConstantsInProtocolPackages` is a source-scan policy check that flags the literal `4096` in `internal/durable/generator_keywords.go` |
-| `dht-backed` | all packages pass except `internal/repo`: four source-scan policy checks (`TestNoGoStatementAnywhere`, `TestNoConcurrencyPrimitives`, `TestNoSleepOrDelaySimulation`, `TestNoTestingBBenchmarks`) reject constructs that the benchmark code deliberately uses |
-
-These five failures are policy checks over the source text, not functional tests,
-and they fail the same way in the original development tree.
-
-The persistence-backed fair benchmarks need PostgreSQL and Cassandra and
-`FAIR_PERSISTENCE=1`; the experiment scripts start the databases and set that for
-you, and the benchmarks are skipped or refuse to run otherwise. To remove the
-containers and their data afterwards:
-
-```bash
-docker compose -f systems/fair-persistence/docker-compose.yml down -v
-```
-
-## Results
-
-Experiment results (CSV summaries, figures, raw benchmark output and run logs)
-are **not committed to git**. Generate them with the pipeline above; they are
-written to `systems/experiments/results/spark-10000000/` and ignored by
-`.gitignore`. The placement definitions behind "clustered" and "scattered" are in
-`systems/FAIR_BENCHMARK_PROTOCOL.md`: clustered-2 draws from the first two
-segments of region R0, and scattered draws from regions R1 through the last.
-
+Unit tests need no database: `CGO_ENABLED=0 go test ./...` in each module under
+`systems/`. Five source-scan policy checks fail by design (one in `blas/audit`,
+four in `dht-backed/internal/repo`).

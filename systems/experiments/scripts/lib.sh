@@ -176,23 +176,27 @@ start_services() {
     export FAIR_SERVICES_READY=1
 }
 
-# export_fair_env: the variables the (unchanged) fair fixtures read.
-# use_native_queries: Experiment 1 and the ingest run the native clustered/scattered query
-# sets of native-queries/<records>/ (README there) instead of the fixed placements. Only
-# the experiments that run the native query set call it (Experiments 1 and 2, and the ingest):
-# the others keep the synthetic ALL tree, so FAIR_QUERY_DIR is unset for them (export_fair_env). DHT-backed is capped at FAIR_DHT_MAX_Q
-# (default 2048, so it runs q = 1..1024) because of its working-memory bounds.
+# use_native_queries: run the native clustered/scattered query sets of
+# native-queries/<records>/ (README there) instead of the fixed placements. Experiments
+# 1, 2 and 3, the shard sweep and the ingest call it; for the rest, export_fair_env leaves
+# FAIR_QUERY_DIR unset, which keeps the synthetic ALL tree. DHT-backed is capped at
+# FAIR_DHT_MAX_Q (default 4096) because of its working-memory bounds.
 use_native_queries() {
     # FAIR_QUERY_SET names another query-set directory for the same record count (for example
     # the one made for a dataset with a different tenant model); default: native-queries/<records>.
     local dir="$EXP_DIR/native-queries/${FAIR_QUERY_SET:-$RECORDS}"
-    [[ -f "$dir/R0_queries.json" && -f "$dir/dht_evseb_queries.json" && -f "$dir/dataset.sha256" ]]         || die "no query sets for $RECORDS records in $dir; generate them with: $PYTHON $EXP_DIR/native-queries/make_queries.py --dataset $DATASET --out $dir"
-    [[ "$(tr -d '[:space:]' <"$dir/dataset.sha256")" == "$DATASET_SHA256" ]]         || die "the query sets in $dir were made for a different dataset than $DATASET (sha256 $DATASET_SHA256); regenerate them"
+    [[ -f "$dir/R0_queries.json" && -f "$dir/dht_evseb_queries.json" && -f "$dir/dataset.sha256" ]] ||
+        die "no query sets for $RECORDS records in $dir; generate them with: $PYTHON $EXP_DIR/native-queries/make_queries.py --dataset $DATASET --out $dir"
+    [[ "$(tr -d '[:space:]' <"$dir/dataset.sha256")" == "$DATASET_SHA256" ]] ||
+        die "the query sets in $dir were made for a different dataset than $DATASET (sha256 $DATASET_SHA256); regenerate them"
     export FAIR_QUERY_DIR="$(winpath "$dir")"
+    # The EVSEB, DHT-backed and BLAS fixtures read only this name, at every record count.
+    export FAIR_NATIVE_QUERIES_DIR="$FAIR_QUERY_DIR"
     export FAIR_DHT_MAX_Q="${FAIR_DHT_MAX_Q:-4096}"
     note "native query sets: $dir (DHT-backed capped at q=$FAIR_DHT_MAX_Q)"
 }
 
+# export_fair_env: the variables the (unchanged) fair fixtures read.
 export_fair_env() {
     unset FAIR_QUERY_DIR
     export CGO_ENABLED=0 GOMAXPROCS=1
@@ -207,9 +211,8 @@ export_fair_env() {
     export FAIR_REGION0_RECORDS="$PER_REGION" FAIR_REGION1_RECORDS="$PER_REGION"
     export FAIR_EVSEB_DHT_CONCURRENCY="$EVSEB_DHT_CONCURRENCY" FAIR_DHT_CONCURRENCY="$DHT_CONCURRENCY"
     export FAIR_DHT_PEERS="$DHT_PEERS"
-    # Experiments 1 and 3 run the native query set, which was found on the
-    # pinned 10M dataset (systems/experiments/native-queries); the fixtures
-    # check its record count. Experiment 2 also runs it (exp2_localization.sh calls use_native_queries).
+    # The native query set was found on the pinned 10M dataset
+    # (systems/experiments/native-queries); the fixtures check its record count.
     if (( RECORDS == 10000000 )); then
         export FAIR_NATIVE_QUERIES_DIR="$(winpath "$EXP_DIR/native-queries/${FAIR_QUERY_SET:-$RECORDS}")"
     else

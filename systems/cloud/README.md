@@ -43,6 +43,9 @@ another scheme's keyspace or schema.
 
 ## One-time setup
 
+The commands to create the VMs and reproduce each experiment are in the root
+[`README.md`](../../README.md), "Cloud setup".
+
 1. **Firewall (VPC internal only).** Allow the runner `10.148.0.8` to reach TCP 9042
    on VMs 1–3, 5432 on VMs 4–5 and 8545 on VM 7. Nothing needs a public address.
 2. **Data disks.** Attach a persistent SSD to each database VM and mount it at
@@ -54,8 +57,7 @@ another scheme's keyspace or schema.
    JSONL through canonicalization straight into its databases. (The git-ignored dataset files
    are not in the clone; copy them to the runner, see below.)
 3. **`cloud.env`.** Set `CLOUD_PG_PASSWORD` in `systems/cloud/cloud.env` (letters and
-   digits only; currently `admin`, which is acceptable only because port 5432 is
-   reachable from the runner alone) and copy the file to every VM at the same path
+   digits only; choose a new one, and do not write it in a tracked file) and copy the file to every VM at the same path
    (it is git-ignored; the IPs are already filled in). The password must be identical
    on the PostgreSQL VMs and the runner.
 4. **Clone the repository on every VM** (`git clone --recurse-submodules …`), then run

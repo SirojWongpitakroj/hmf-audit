@@ -1,5 +1,9 @@
 # Local experiment scripts
 
+To reproduce the reported experiments, use `./reproduce.sh exp1|exp2a|exp2b|exp3`
+from the repository root (root `README.md`). The scripts below are what it calls;
+on their own they default to the uniform dataset and the committed settings.
+
 Three experiment scripts and one runner, each in PowerShell (`.ps1`) and bash
 (`.sh`). They drive the **unchanged** fair-benchmark fixtures of HMF-Audit,
 EVSEB, DHT-backed and BLAS against the local Docker stack in

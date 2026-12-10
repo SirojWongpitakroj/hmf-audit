@@ -1,2 +1,4 @@
 # Shell scripts run on the Linux cloud VMs; keep them LF even when checked out on Windows.
 *.sh text eol=lf
+# cloud.env is sourced on Linux; a CRLF copy of the example would break it.
+systems/cloud/*.env.example text eol=lf

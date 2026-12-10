@@ -193,9 +193,13 @@ def run_exp2(args: argparse.Namespace) -> None:
         q_text = os.environ.get("FAIR_Q_LIST", "")
         q_list = tuple(int(q) for q in q_text.split(",")) if q_text else None
         fb.NATIVE = fb.load_native_localization(Path(args.query_dir).resolve(), q_list)
+    # --systems limits the run to HMF-Audit or EVSEB alone (the other experiment 1 systems are ignored).
+    selected = [s for s in args.systems.split(",") if s in ("hmf-audit", "evseb")]
     localization = {
-        "hmf-audit.txt": {"BenchmarkFairHMFLocalizationAfterMismatch"},
-        "evseb.txt": {"BenchmarkFairEVBESLocalizationAfterMismatch"},
+        f"{system}.txt": {benchmark} for system, benchmark in (
+            ("hmf-audit", "BenchmarkFairHMFLocalizationAfterMismatch"),
+            ("evseb", "BenchmarkFairEVBESLocalizationAfterMismatch"),
+        ) if system in selected
     }
     trials: list[dict[str, Any]] = []
     for filename in localization:
@@ -223,7 +227,7 @@ def run_exp2(args: argparse.Namespace) -> None:
     fb.write_summary(results / "latency_summary.csv", summary)
     fb.plot_one_figure(
         results / "figure2_localization_latency.png", summary, 2, "Tamper Localization Latency",
-        ["HMF-Audit", "EVSEB"], {"HMF-Audit": "HMF-Audit", "EVSEB": "EVSEB"},
+        [{"hmf-audit": "HMF-Audit", "evseb": "EVSEB"}[s] for s in selected], {"HMF-Audit": "HMF-Audit", "EVSEB": "EVSEB"},
         "The systems produce different localization evidence; the lines characterize native procedures "
         "and are not strict speedups.",
         args.count,
