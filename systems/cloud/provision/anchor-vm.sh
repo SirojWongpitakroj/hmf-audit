@@ -31,8 +31,17 @@ fi
 
 if ! command -v node >/dev/null 2>&1 || (( $(node -p 'process.versions.node.split(".")[0]') < 20 )); then
     note "installing Node.js 20"
-    curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-    sudo apt-get install -y nodejs
+    if command -v dnf >/dev/null 2>&1; then
+        sudo dnf install -y nodejs20 nodejs20-npm
+        # The packages install versioned names; the scripts call node, npm and npx.
+        for tool in node npm npx; do
+            sudo ln -sf "/usr/bin/$tool-20" "/usr/local/bin/$tool"
+        done
+        hash -r
+    else
+        curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+        sudo apt-get install -y nodejs
+    fi
 fi
 note "installing the Hardhat project dependencies"
 (cd "$EVBES_DIR" && npm ci --no-audit --no-fund)

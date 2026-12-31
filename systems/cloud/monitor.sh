@@ -10,7 +10,10 @@
 set -euo pipefail
 out="${1:?usage: monitor.sh <output-directory> [interval-seconds]}"
 interval="${2:-5}"
-command -v iostat >/dev/null 2>&1 || { sudo apt-get update -y && sudo apt-get install -y sysstat; }
+command -v iostat >/dev/null 2>&1 || {
+    if command -v dnf >/dev/null 2>&1; then sudo dnf install -y sysstat
+    else sudo apt-get update -y && sudo apt-get install -y sysstat; fi
+}
 mkdir -p "$out"
 export TZ=UTC S_TIME_FORMAT=ISO
 vmstat -n -t "$interval" >>"$out/vmstat.log" &

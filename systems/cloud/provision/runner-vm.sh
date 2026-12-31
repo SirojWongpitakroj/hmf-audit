@@ -20,8 +20,15 @@ x86_64) GO_ARCH=amd64; echo "  warn: this is not an Arm VM; the cloud plan uses 
 esac
 
 note "installing packages"
-sudo apt-get update -y
-sudo apt-get install -y git curl python3 python3-pip python3-venv postgresql-client
+if command -v dnf >/dev/null 2>&1; then
+    # Amazon Linux 2023: curl is already there (curl-minimal), and python3 is 3.9.
+    sudo dnf install -y git tar gzip python3.11 python3.11-pip postgresql17
+    PYTHON=python3.11
+else
+    sudo apt-get update -y
+    sudo apt-get install -y git curl python3 python3-pip python3-venv postgresql-client
+    PYTHON=python3
+fi
 
 if ! command -v go >/dev/null 2>&1 || ! go version | grep -q "go$GO_VERSION"; then
     note "installing Go $GO_VERSION ($GO_ARCH)"
@@ -36,7 +43,7 @@ ensure_docker
 sudo usermod -aG docker "$USER" || true   # takes effect at the next login
 
 VENV="$SYSTEMS_DIR/../.venv"
-[[ -d "$VENV" ]] || python3 -m venv "$VENV"
+[[ -d "$VENV" ]] || "$PYTHON" -m venv "$VENV"
 "$VENV/bin/python" -m pip install --quiet -r "$SYSTEMS_DIR/../requirements.txt"
 
 note "fetching the hmf-audit submodule over HTTPS"

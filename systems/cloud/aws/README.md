@@ -1,28 +1,28 @@
 # AWS deployment, Study 1 (all four schemes, one region)
 
-Region `ap-southeast-1` (Singapore), one availability zone, seven instances, Ubuntu 24.04.
+Region `ap-southeast-1` (Singapore), seven instances, Amazon Linux 2023, created by hand.
 
-| Instance | Private IP | Type | Data volume | Setup role |
+| Instance | Private IP | Type | Zone | Setup role |
 |---|---|---|---|---|
-| fair-hmfaudit | 10.148.0.12 | m7g.large | 20 GB gp3 | `hmfaudit` |
-| fair-evseb | 10.148.0.13 | m7g.large | 20 GB gp3 | `evseb` |
-| fair-dhtbacked | 10.148.0.14 | m7g.large | 20 GB gp3 | `dhtbacked` |
-| fair-blas | 10.148.0.15 | m7g.large | 20 GB gp3 | `blas` |
-| fair-cloudprovider | 10.148.0.16 | m7g.large | 60 GB gp3 | `cloudprovider` |
-| fair-blockchainanchor | 10.148.0.17 | t3.medium | none | `blockchainanchor` |
-| fair-runner | 10.148.0.18 | m7g.xlarge | 80 GB boot | `runner` |
+| hmf-hmfaudit | 172.31.30.54 | m7g.large | 1a | `hmfaudit` |
+| hmf-evseb | 172.31.25.138 | m7g.large | 1a | `evseb` |
+| hmf-dhtbacked | 172.31.30.237 | m7g.large | 1a | `dhtbacked` |
+| hmf-blas | 172.31.16.70 | m7g.large | 1a | `blas` |
+| hmf-cloudprovider | 172.31.40.21 | m7g.large | 1b | `cloudprovider` |
+| hmf-blockchainanchor | 172.31.17.186 | t4g.medium | 1a | `blockchainanchor` |
+| hmf-runner | 172.31.40.79 | m7g.xlarge | 1b | `runner` |
 
-m7g is used, not the burstable t4g, so that CPU credits do not change timings.
+The private IPs are in `cloud.env.aws`; change them there if an instance is replaced.
+Database data is on the gp3 boot volume unless a second volume is attached.
 
-## 1. Create (on your machine)
+## 1. Security group
 
-```bash
-export KEY_NAME=<your key pair in ap-southeast-1>
-bash systems/cloud/aws/create-instances.sh            # shows what it would create
-bash systems/cloud/aws/create-instances.sh --create   # creates it; billing starts
-```
+The instances must accept, from their own security group, TCP 9042, 5432 and 8545.
+SSH (22) should be open only to your own address.
 
 ## 2. Set up each instance (databases and anchor first, runner last)
+
+Log in as `ec2-user`, install Git (`sudo dnf install -y git`), then:
 
 ```bash
 git clone --recurse-submodules -b kst2027-revision https://github.com/SirojWongpitakroj/hmf-audit.git
@@ -69,11 +69,13 @@ After an experiment has seeded the databases, run
 - **Cryptography.** The timed paths check integrity of stored ciphertext. None of the four
   decrypts logs, and DHT-backed does not re-verify producer signatures. EBS encryption is
   not part of any scheme.
-- **Disk.** Every data volume is gp3 with 3000 IOPS and 125 MB/s. The instance can cap this
-  below the volume (`create-instances.sh` prints the limits), and above its baseline it
-  only bursts. Record use with `bash systems/cloud/monitor.sh <dir>` on every database
-  instance and the runner, and check that no disk or CPU is saturated.
-- **Regions.** `multiregion` spans four logical HMF Regions in one AWS zone. Call it
+- **Disk.** gp3 volumes (check IOPS and throughput in the console). The instance type can cap
+  them lower and above its baseline only bursts. Record use with
+  `bash systems/cloud/monitor.sh <dir>` on every database instance and the runner.
+- **Zones.** The runner and shared PostgreSQL are in one zone and the Cassandras and BLAS
+  PostgreSQL in another, so BLAS pays a cross-zone round trip to its database that the
+  others do not pay to PostgreSQL. Put all instances in one zone for comparable timings.
+- **Regions.** `multiregion` spans four logical HMF Regions in one AWS region. Call it
   multi-logical-Region verification, not cross-region performance.
 
 ## Not covered yet

@@ -24,7 +24,12 @@ POSTGRES_IMAGE=postgres:17
 ensure_docker() {
     if ! command -v docker >/dev/null 2>&1; then
         note "installing Docker"
-        curl -fsSL https://get.docker.com | sudo sh
+        # get.docker.com does not support Amazon Linux, which packages Docker itself.
+        if command -v dnf >/dev/null 2>&1; then
+            sudo dnf install -y docker
+        else
+            curl -fsSL https://get.docker.com | sudo sh
+        fi
     fi
     sudo systemctl enable --now docker >/dev/null 2>&1 || true
     sudo docker info >/dev/null 2>&1 || die "the docker daemon is not running"

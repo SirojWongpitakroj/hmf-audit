@@ -30,9 +30,11 @@ if [[ ! -f "$cloud/cloud.env" ]]; then
     (umask 077; sed "s/^CLOUD_PG_PASSWORD=.*/CLOUD_PG_PASSWORD=$password/" "$cloud/aws/cloud.env.aws" >"$cloud/cloud.env")
 fi
 
-# A database instance must not put its data on the boot volume.
+# Use a separate data volume if one is attached; otherwise the data stays on the
+# boot volume (provisioning then warns, and the run should say so).
 case "$role" in
 hmfaudit | evseb | dhtbacked | blas | cloudprovider)
-    mountpoint -q /var/lib/fair-data || sudo bash "$cloud/aws/mount-data-disk.sh" ;;
+    mountpoint -q /var/lib/fair-data || sudo bash "$cloud/aws/mount-data-disk.sh" \
+        || echo "no separate data volume: using the boot volume" >&2 ;;
 esac
 exec bash "$cloud/provision/${step[0]}" "${step[@]:1}"
