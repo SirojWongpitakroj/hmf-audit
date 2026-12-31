@@ -35,6 +35,9 @@ blockchainanchor  10.148.0.17 t3.medium  20 0  amd64
 runner            10.148.0.18 m7g.xlarge 80 0  arm64
 "
 RUNNER_IP=10.148.0.18
+# Every data volume gets the same provisioned performance (the gp3 defaults, stated here).
+DATA_IOPS=3000
+DATA_MBPS=125
 
 user_data="$here/mount-data-disk.sh"
 command -v cygpath >/dev/null 2>&1 && user_data="$(cygpath -m "$user_data")"
@@ -57,6 +60,12 @@ for type in m7g.large m7g.xlarge t3.medium; do
         --query 'InstanceTypeOfferings[0].InstanceType' --output text)"
     [[ -n "$offered" ]] || { echo "error: $type is not offered in $AZ; choose another AZ" >&2; exit 1; }
 done
+
+# An instance type has its own disk limit, which can be lower than the volume's. Record both.
+echo "EBS limits per instance type (baseline is sustained; maximum is a time-limited burst):"
+aws ec2 describe-instance-types --instance-types m7g.large m7g.xlarge t3.medium --output table \
+    --query 'InstanceTypes[].{type:InstanceType,baseline_MBps:EbsInfo.EbsOptimizedInfo.BaselineThroughputInMBps,baseline_IOPS:EbsInfo.EbsOptimizedInfo.BaselineIops,max_MBps:EbsInfo.EbsOptimizedInfo.MaximumThroughputInMBps,max_IOPS:EbsInfo.EbsOptimizedInfo.MaximumIops}'
+echo "data volumes: gp3, $DATA_IOPS IOPS, $DATA_MBPS MB/s"
 
 SSH_CIDR="${SSH_CIDR:-$(curl -fsS https://checkip.amazonaws.com)/32}"
 
@@ -105,7 +114,7 @@ while read -r host ip type boot data arch; do
     disks="[{\"DeviceName\":\"/dev/sda1\",\"Ebs\":{\"VolumeSize\":$boot,\"VolumeType\":\"gp3\"}}"
     extra=()
     if ((data > 0)); then
-        disks+=",{\"DeviceName\":\"/dev/sdf\",\"Ebs\":{\"VolumeSize\":$data,\"VolumeType\":\"gp3\"}}"
+        disks+=",{\"DeviceName\":\"/dev/sdf\",\"Ebs\":{\"VolumeSize\":$data,\"VolumeType\":\"gp3\",\"Iops\":$DATA_IOPS,\"Throughput\":$DATA_MBPS}}"
         extra=(--user-data "file://$user_data")
     fi
     disks+="]"

@@ -53,6 +53,29 @@ itself; `reproduce.sh` checks its SHA-256.
 After an experiment has seeded the databases, run
 `bash systems/cloud/storage-report.sh` on each database instance for storage sizes.
 
+## Measurement settings (state these in the paper)
+
+- **Order.** Schemes run one after another, never together, though three share one
+  PostgreSQL instance. Run nothing else on any instance. Case order is fixed, not randomized.
+- **Cache.** Warm. Databases are not restarted and page caches are not dropped; each case
+  has 3 warm-ups and then 20 repetitions back to back.
+- **What a repetition is.** Experiments 1 and 2A report the mean over a 250 ms window, so
+  their percentiles are over window means, not single requests.
+- **Concurrency.** `GOMAXPROCS=1` for every scheme. 8 concurrent reads for HMF-Audit's proof
+  planner and for EVSEB's and DHT-backed's DHT lookups; BLAS reads PostgreSQL over one
+  connection. HMF-Audit uses a PostgreSQL pool, the others a single connection; each
+  request is issued one at a time. Seeding concurrency differs and is not timed. HMF-Audit also reads the logs
+  and the proof in parallel; check whether the baselines' adapters do before claiming parity.
+- **Cryptography.** The timed paths check integrity of stored ciphertext. None of the four
+  decrypts logs, and DHT-backed does not re-verify producer signatures. EBS encryption is
+  not part of any scheme.
+- **Disk.** Every data volume is gp3 with 3000 IOPS and 125 MB/s. The instance can cap this
+  below the volume (`create-instances.sh` prints the limits), and above its baseline it
+  only bursts. Record use with `bash systems/cloud/monitor.sh <dir>` on every database
+  instance and the runner, and check that no disk or CPU is saturated.
+- **Regions.** `multiregion` spans four logical HMF Regions in one AWS zone. Call it
+  multi-logical-Region verification, not cross-region performance.
+
 ## Not covered yet
 
 Multi-region, replication (RF=3) and tiled or versioned trees (Study 2) need code
