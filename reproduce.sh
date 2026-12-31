@@ -2,9 +2,13 @@
 # Reproduce one experiment, from the dataset to its figure.
 #
 #   ./reproduce.sh exp1     verification latency: HMF-Audit, BLAS, DHT-backed, EVSEB
-#   ./reproduce.sh exp2a    localization latency by q: ACHP, fixed k=16 and k=4, EVSEB
-#   ./reproduce.sh exp2b    localization latency by corrupted records: ACHP, fixed k=16 and k=4, EVSEB
+#   ./reproduce.sh exp2a    localization latency by q: ACHP, fixed k=16 and k=4, level 1/4/8/16, EVSEB
+#   ./reproduce.sh exp2b    localization latency by corrupted records: ACHP, fixed k=16 and k=4, level 1/4/8/16, EVSEB
 #   ./reproduce.sh exp3     HMF-Audit component ablation
+#   ./reproduce.sh robustness    ACHP sensitivity (K, p0, cost coefficients), cost-term ablation and
+#                                mixed corruption: read counts replayed in memory, no database
+#   ./reproduce.sh multiregion   HMF-Audit verification of batches spanning regions R0..R3 (four
+#                                regions of one Cassandra, not a geographic deployment)
 #
 # By default the databases are the local Docker stack; FAIR_CLOUD=1 uses the
 # cloud VMs (README.md, "Cloud setup"). The settings are those of the final cloud
@@ -38,9 +42,9 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 case "$experiment" in
-exp1 | exp2a | exp2b | exp3) ;;
+exp1 | exp2a | exp2b | exp3 | robustness | multiregion) ;;
 -h | --help) usage; exit 0 ;;
-*) usage; die "name one experiment: exp1, exp2a, exp2b or exp3" ;;
+*) usage; die "name one experiment: exp1, exp2a, exp2b, exp3, robustness or multiregion" ;;
 esac
 [[ $counts_only -eq 0 || "$experiment" == exp2b ]] || die "--counts-only applies to exp2b"
 [[ $counts_only -eq 0 || $smoke -eq 0 ]] || die "--counts-only and --smoke exclude each other"
@@ -60,11 +64,11 @@ find_python
 # Settings of the final runs. Anything inherited from the shell would change them.
 unset FAIR_QUERY_SET FAIR_BATCHES_FROM_HMF FAIR_ACHP_BULK FAIR_LOCALIZE_STRATEGY FAIR_LOCALIZE_K \
     FAIR_EXP2B_COUNTS FAIR_EXP2B_ALGS FAIR_EXP2B_EVSEB FAIR_EXP2B_SEED FAIR_ABLATION_BATCH_SIZES \
-    FAIR_Q_LIST FAIR_SHARDS_PER_REGION FAIR_DHT_MAX_Q FAIR_ACHP_COSTS FAIR_ACHP_PREFETCH FAIR_ACHP_SEGROUNDS
+    FAIR_Q_LIST FAIR_SHARDS_PER_REGION FAIR_DHT_MAX_Q FAIR_ACHP_COSTS FAIR_ACHP_PREFETCH FAIR_ACHP_SEGROUNDS FAIR_ACHP_DEPTH FAIR_EXP2B_MIXED
 export CGO_ENABLED=0
 
 exp2b_settings() {
-    export FAIR_ACHP_BULK=1 FAIR_EXP2B_COUNTS=1,2,4,8,16,32 FAIR_EXP2B_ALGS=ACHP,FIXED_K4,FIXED_K16
+    export FAIR_ACHP_BULK=1 FAIR_EXP2B_COUNTS=1,2,4,8,16,32 FAIR_EXP2B_ALGS=ACHP,FIXED_K4,FIXED_K16,LEVEL_1,LEVEL_4,LEVEL_8,LEVEL_16
 }
 
 if [[ $counts_only -eq 1 ]]; then
@@ -75,6 +79,18 @@ if [[ $counts_only -eq 1 ]]; then
         FAIR_HMF_SEGMENT_LEAVES="$SEGMENT_LEAVES" \
         go test ./benchmarks/latency -run '^TestExp2BCountsReplay$' -count 1 -timeout 0)
     "$PYTHON" "$(winpath "$EXP_DIR/check_exp2b_counts.py")" "$(winpath "$out/results/raw.csv")"
+    exit 0
+fi
+
+if [[ "$experiment" == robustness ]]; then
+    export FAIR_EXP2B_MIXED=1 FAIR_EXP2B_COUNTS=4,8,16,32
+    export FAIR_EXP2B_ALGS=ACHP,LEVEL_16,ACHP_K4,ACHP_K64,ACHP_P0_1E5,ACHP_P0_1E1,ACHP_RTT_X10,ACHP_PARTITION_X10,ACHP_ROW_X100,ACHP_NO_IO,ACHP_NO_NET,ACHP_NO_VER,ACHP_NO_REMAINING
+    note "replaying every case at the 10M layout without the bulk shortcut (tens of minutes, about 2 GB of RAM)"
+    (cd "$SYSTEMS_DIR/hmf-audit" && FAIR_EXP2B_REPLAY=1 FAIR_EXP2B_OUT="$(winpath "$out")" \
+        FAIR_EXP2B_REGIONS=2500000,2500000,2500000,2500000 FAIR_HMF_SHARDS_PER_REGION=4 \
+        FAIR_HMF_SEGMENT_LEAVES="$SEGMENT_LEAVES" \
+        go test ./benchmarks/latency -run '^TestExp2BCountsReplay$' -count 1 -timeout 0)
+    "$PYTHON" "$(winpath "$EXP_DIR/summarize_robustness.py")" "$(winpath "$out/results/raw.csv")"
     exit 0
 fi
 
@@ -91,7 +107,7 @@ prepare_uniform() { # prepare_uniform <combined|subset>
 if [[ $smoke -eq 1 ]]; then
     # Exp2B needs 68 segments per query, which 100k records do not have.
     per_region=25000
-    [[ "$experiment" == exp2b ]] && per_region=150000
+    [[ "$experiment" == exp2b || "$experiment" == multiregion ]] && per_region=150000
     [[ -f "$SOURCE_DATASET" || -f "$EXP_DIR/datasets/spark_stratified_$((per_region * 4)).jsonl" ]] || prepare_uniform combined
     data=(--per-region "$per_region")
     reps=(--count 3 --warmup 1 --bench-time 50ms)
@@ -136,6 +152,10 @@ exp2a)
     for k in 16 4; do
         FAIR_LOCALIZE_STRATEGY=fixed FAIR_LOCALIZE_K=$k run exp2_localization.sh "k$k" "${reps[@]}" --systems hmf-audit
     done
+    # Level-by-level fixed depth: k levels of every suspect branch per round.
+    for k in 1 4 8 16; do
+        FAIR_ACHP_DEPTH=$k run exp2_localization.sh "level$k" "${reps[@]}" --systems hmf-audit
+    done
     figure exp2a
     ;;
 exp2b)
@@ -154,6 +174,37 @@ exp3)
     # The 100k query set has no HMF-Audit queries above q = 16.
     [[ $smoke -eq 0 ]] || export FAIR_ABLATION_BATCH_SIZES=1,16
     run exp3_ablation.sh . "${reps[@]}"
+    ;;
+multiregion)
+    # Batches of 4q records: each region's native q-record query, proved together. The query
+    # files are generated from the dataset the run uses.
+    records=10000000 dataset_file="$SKEWED"
+    if [[ $smoke -eq 1 ]]; then
+        records=600000
+        dataset_file="$EXP_DIR/datasets/spark_stratified_600000.jsonl"
+        [[ -f "$dataset_file" ]] || die "run './reproduce.sh exp2b --smoke' once to build $dataset_file"
+    fi
+    queries="$EXP_DIR/native-queries/multiregion-$records"
+    if [[ ! -f "$queries/R0_queries.json" ]]; then
+        "$PYTHON" -c 'import numpy' >/dev/null 2>&1 || die "python module 'numpy' is missing"
+        mkdir -p "$queries"
+        note "generating the per-region queries (parses the whole dataset)"
+        "$PYTHON" "$(winpath "$EXP_DIR/native-queries/parse_dataset.py")" \
+            "$(winpath "$dataset_file")" "$(winpath "$out/parsed.npz")"
+        for region in R0 R1 R2 R3; do
+            "$PYTHON" "$(winpath "$EXP_DIR/native-queries/find_queries.py")" \
+                "$(winpath "$out/parsed.npz")" "$(winpath "$out/$region.json")" "$region" 4
+        done
+        "$PYTHON" "$(winpath "$EXP_DIR/native-queries/make_multiregion.py")" "$(winpath "$queries")" \
+            "$(winpath "$out/R0.json")" "$(winpath "$out/R1.json")" \
+            "$(winpath "$out/R2.json")" "$(winpath "$out/R3.json")"
+        sha256_of "$dataset_file" >"$queries/dataset.sha256"
+        # Required by the loader; HMF-Audit does not read it.
+        echo '{"queries": []}' >"$queries/dht_evseb_queries.json"
+        rm -f "$out/parsed.npz"
+    fi
+    export FAIR_QUERY_SET="multiregion-$records"
+    run exp1_verification.sh hmf "${reps[@]}" --systems hmf-audit
     ;;
 esac
 note "$experiment finished: $out"

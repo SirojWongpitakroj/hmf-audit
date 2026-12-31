@@ -419,7 +419,11 @@ def validate_trials(
             # Legacy: the range holds exactly q entries. Native: a tenant filter narrows a range
             # that covers every tenant, so the range holds at least q.
             enough = entries is not None and (entries >= row["q"] if NATIVE is not None else entries == row["q"])
-            if row["metrics"].get("all-queries/op") != 1 or not enough:
+            queries = row["metrics"].get("all-queries/op")
+            # A native batch may join several ranges (one ALL query each), for example one per
+            # region; the benchmark itself checks that every range returns its own count.
+            one_or_listed = queries == 1 if NATIVE is None else queries is not None and queries >= 1
+            if not one_or_listed or not enough:
                 errors.append(
                     f"{row['source_file']}:{row['source_line']}: ALL did not answer q={row['q']} "
                     f"records in one query (range entries: {entries})"

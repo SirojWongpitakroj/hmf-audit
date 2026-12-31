@@ -24,6 +24,9 @@ def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     expected, got = load(EXPECTED), load(sys.argv[1])
+    # Algorithms the final run did not have (the LEVEL_k baselines) are not compared.
+    compared = {key[0] for key in expected}
+    got = {key: row for key, row in got.items() if key[0] in compared}
     missing, extra = set(expected) - set(got), set(got) - set(expected)
     different = []
     for key in sorted(set(expected) & set(got)):

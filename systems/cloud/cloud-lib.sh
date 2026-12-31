@@ -96,7 +96,7 @@ routing_levels() {
 
 # Text recorded in environment.txt (postprocess.py env --deployment ...).
 cloud_description() {
-    echo "GCP asia-southeast1; runner t2a-standard-4; HMF-Audit/EVSEB/DHT-backed Cassandra, BLAS PostgreSQL and shared PostgreSQL on t2a-standard-2; anchor e2-medium"
+    echo "${CLOUD_DESCRIPTION:-GCP asia-southeast1; runner t2a-standard-4; HMF-Audit/EVSEB/DHT-backed Cassandra, BLAS PostgreSQL and shared PostgreSQL on t2a-standard-2; anchor e2-medium}"
 }
 
 cloud_validate
